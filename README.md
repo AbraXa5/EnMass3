@@ -44,7 +44,7 @@ Create file with CIDR notations, see below for example:
 ```
 2. `sudo ./enmass3.sh <Input File> [masscan output format] [nrich output format]`
     - Masscan and nrich output format are optional and will default to JSON if none provided.  
-4. Review `EnMass3_output.txt & EnMass3_output.json` files for vulnerable targets.
+3. Review `enmass3.json` (or `enmass3.txt`, `enmass3.ndjson`, by the nrich format you chose) for vulnerable targets.
 
 **IMPORTANT:** Use a VPN to avoid the possibility of getting your IP banned from your local ISP.
 
