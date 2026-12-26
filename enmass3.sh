@@ -9,6 +9,9 @@ set -o errexit  # fail on exit
 set -o nounset  # fail on variable issues
 set -o pipefail # fail for pipe related stuff
 
+# The folder this script is in, so it can be started from anywhere
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+
 function info() {
     printf "\r  [ \033[00;34m>..\033[0m ] %s\n" "$1"
 }
@@ -29,7 +32,7 @@ function fail() {
 
 function install_dependencies() {
     # Check if dependencies are already installed
-    if command -v git &> /dev/null && command -v make &> /dev/null && command -v gcc &> /dev/null && command -v libpcap-dev &> /dev/null; then
+    if command -v git &> /dev/null && command -v make &> /dev/null && command -v gcc &> /dev/null && dpkg -s libpcap-dev &> /dev/null; then
         success "Dependencies already installed"
         return 0
     fi
@@ -98,8 +101,9 @@ function check_inputFile() {
 function masscan_scan() {
     masscanOutputFormat="${1:-json}"  # Default to JSON
     inputFile="$2"
-    excludeFile="AntiScanIPList.txt"
-    
+    excludeFile="${SCRIPT_DIR}/files/AntiScanIPList.txt"
+    [[ -f "$excludeFile" ]] || fail "The exclude list is missing: ${excludeFile}"
+
     if [[ "$masscanOutputFormat" == "greppable" ]]; then
         masscan -iL "$inputFile" --excludeFile "$excludeFile" --top-ports 20 --max-rate 100000 -oG masscan_output.txt 2>./log/masscan.log
     elif [[ "$masscanOutputFormat" == "json" ]]; then
@@ -114,10 +118,9 @@ function extract_ips() {
     inputFile="$2"
     
     if [[ "$masscanOutputFormat" == "greppable" ]]; then
-        awk '{print $4}' masscan_output.txt > nrich_input.txt
+        awk '/^Timestamp:/ {print $4}' masscan_output.txt | sort -u > nrich_input.txt
     elif [[ "$masscanOutputFormat" == "json" ]]; then
-        #masscan -iL "$inputFile" --excludeFile "$excludeFile" --top-ports 20 --max-rate 100000 -oJ masscan_output.json 2>./log/masscan.log | jq -r '.[].ip' > nrich_input.txt
-        jq -r '.[].ip' masscan_output.json >> nrich_input.txt
+        jq -r '.[].ip' masscan_output.json | sort -u > nrich_input.txt
     fi
 }
 
@@ -162,7 +165,23 @@ main() {
     else
         read -p "Choose Masscan output format (greppable/json, default: json): " -r masscanOutputFormat
         read -p "Choose Nrich output format (json/shell/ndjson, default: json): " -r nrichOutputFormat
+        # Enter alone leaves these empty
+        masscanOutputFormat="${masscanOutputFormat:-json}"
+        nrichOutputFormat="${nrichOutputFormat:-json}"
     fi
+
+    case "$masscanOutputFormat" in
+        greppable | json) ;;
+        *) fail "Invalid Masscan output format. Please choose 'greppable' or 'json'." ;;
+    esac
+    case "$nrichOutputFormat" in
+        json) resultFile="enmass3.json" ;;
+        shell) resultFile="enmass3.txt" ;;
+        ndjson) resultFile="enmass3.ndjson" ;;
+        *) fail "Invalid Nrich output format. Please choose 'json', 'shell', or 'ndjson'." ;;
+    esac
+
+    mkdir -p ./log # everything below writes there
 
     install_dependencies
     check_masscan
@@ -176,11 +195,15 @@ main() {
     
     info "Extracting IPs..."
     extract_ips "$masscanOutputFormat" "$inputFile"
+    if [[ ! -s nrich_input.txt ]]; then
+        success "Masscan found no open ports, so there is nothing to look up"
+        return 0
+    fi
 
     info "Running Nrich..."
     nrich_scan "$nrichOutputFormat"
 
-    success "Scanning complete! Look at enmass3.json for the results"
+    success "Scanning complete! Look at ${resultFile} for the results"
 }
 
 # set -x																	# set Debug
